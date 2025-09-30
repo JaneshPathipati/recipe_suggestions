@@ -56,12 +56,67 @@ preprocess(RECIPES)
 # --- Simple substitution map (seed) ---
 # Format: missing -> list of candidate substitutes ranked by suitability (desc)
 SEED_SUBSTITUTES = {
-    "butter": ["oil", "olive oil", "ghee"],
-    "milk": ["water", "yogurt", "buttermilk"],
-    "cheddar cheese": ["mozzarella", "paneer", "american cheese"],
-    "olive oil": ["oil", "butter"],
-    "sugar": ["honey", "jaggery"],
-    "egg": ["banana (mashed)", "yogurt (for baking)"]
+    # Fats and Oils
+    "butter": ["oil", "olive oil", "ghee", "coconut oil", "margarine"],
+    "olive oil": ["oil", "butter", "avocado oil", "coconut oil"],
+    "oil": ["olive oil", "butter", "coconut oil", "avocado oil"],
+    "coconut oil": ["butter", "oil", "olive oil"],
+    
+    # Dairy
+    "milk": ["water", "yogurt", "buttermilk", "almond milk", "coconut milk", "soy milk"],
+    "heavy cream": ["milk", "coconut cream", "evaporated milk"],
+    "yogurt": ["sour cream", "milk", "buttermilk"],
+    "sour cream": ["yogurt", "heavy cream"],
+    
+    # Cheese
+    "cheddar cheese": ["mozzarella", "paneer", "american cheese", "swiss cheese"],
+    "mozzarella": ["cheddar cheese", "provolone", "monterey jack"],
+    "parmesan cheese": ["romano cheese", "asiago", "nutritional yeast"],
+    "cheese": ["cheddar cheese", "mozzarella", "swiss cheese"],
+    
+    # Proteins
+    "chicken": ["chicken breast", "chicken thigh", "turkey"],
+    "chicken breast": ["chicken", "chicken thigh", "turkey breast"],
+    "chicken thigh": ["chicken", "chicken breast", "turkey thigh"],
+    "beef": ["ground turkey", "ground chicken", "pork"],
+    "ground beef": ["ground turkey", "ground chicken", "ground pork"],
+    "fish": ["chicken", "tofu", "shrimp"],
+    
+    # Eggs and Binding
+    "egg": ["banana (mashed)", "yogurt (for baking)", "applesauce", "flax egg"],
+    
+    # Sweeteners
+    "sugar": ["honey", "jaggery", "maple syrup", "brown sugar"],
+    "honey": ["sugar", "maple syrup", "agave"],
+    "brown sugar": ["sugar", "coconut sugar", "honey"],
+    
+    # Grains and Starches
+    "rice": ["quinoa", "pasta", "couscous", "bulgur"],
+    "pasta": ["rice", "quinoa", "noodles"],
+    "flour": ["almond flour", "coconut flour", "oat flour"],
+    "bread": ["tortilla", "naan", "pita"],
+    
+    # Vegetables
+    "onion": ["shallot", "green onion", "leek"],
+    "garlic": ["garlic powder", "shallot", "ginger"],
+    "tomato": ["tomato sauce", "tomato paste", "canned tomato"],
+    "bell pepper": ["poblano", "jalapeño", "red pepper"],
+    
+    # Herbs and Spices
+    "basil": ["oregano", "thyme", "parsley"],
+    "oregano": ["basil", "thyme", "marjoram"],
+    "thyme": ["oregano", "rosemary", "sage"],
+    "cilantro": ["parsley", "green onion", "basil"],
+    
+    # Liquids and Broths
+    "chicken broth": ["vegetable broth", "beef broth", "water"],
+    "vegetable broth": ["chicken broth", "water", "mushroom broth"],
+    "soy sauce": ["tamari", "coconut aminos", "worcestershire sauce"],
+    
+    # Acids
+    "lemon": ["lime", "vinegar", "lemon juice"],
+    "lime": ["lemon", "vinegar", "lime juice"],
+    "vinegar": ["lemon juice", "lime juice"]
 }
 
 # Levenshtein-like similarity using SequenceMatcher
@@ -106,9 +161,15 @@ def score_recipe_for_pantry(recipe, pantry_canon_set):
     avail_importance = sum(ing["importance"] for ing in recipe["_canon_ings"] if ing["name"] in pantry_canon_set)
     coverage = (avail_importance / total_importance) if total_importance > 0 else 0.0
     missing = [ing["name"] for ing in recipe["_canon_ings"] if ing["name"] not in pantry_canon_set]
-    # simple scoring: coverage dominates, then pop, then negative missing ratio
+    
+    # Count how many user ingredients are used in this recipe
+    user_ingredients_used = sum(1 for ing in recipe["_canon_ings"] if ing["name"] in pantry_canon_set)
+    user_ingredient_bonus = min(user_ingredients_used * 0.15, 0.45)  # Bonus for using user ingredients
+    
+    # simple scoring: coverage dominates, then user ingredient bonus, then pop, then negative missing ratio
     missing_ratio = len(missing) / max(1, len(recipe["_canon_ings"]))
-    score = 0.55 * coverage + 0.25 * (1 - missing_ratio) + 0.20 * recipe["_pop_norm"]
+    score = 0.40 * coverage + user_ingredient_bonus + 0.15 * (1 - missing_ratio) + 0.15 * recipe["_pop_norm"]
+    
     return {
         "recipe_id": recipe["id"],
         "title": recipe["title"],
@@ -269,9 +330,65 @@ def api_ingredients():
             if canon_name != original_name:
                 ingredients_set.add(canon_name)
     
+    # Add common ingredients from substitution map
+    for key, substitutes in SEED_SUBSTITUTES.items():
+        ingredients_set.add(key)
+        for sub in substitutes:
+            ingredients_set.add(sub)
+    
     # Convert to sorted list for better UX
     ingredients_list = sorted(list(ingredients_set))
     return jsonify({"ingredients": ingredients_list})
+
+# --- API endpoint: /api/smart-suggestions for intelligent ingredient suggestions ---
+@app.route("/api/smart-suggestions", methods=["POST"])
+def api_smart_suggestions():
+    """Get smart ingredient suggestions based on current pantry."""
+    data = request.json or {}
+    current_ingredients = data.get("ingredients", [])
+    
+    if not current_ingredients:
+        return jsonify({"suggestions": []})
+    
+    # Canonicalize current ingredients
+    current_canon = set(canonicalize(ing) for ing in current_ingredients)
+    
+    # Find recipes that use some of the current ingredients
+    relevant_recipes = []
+    for recipe in RECIPES:
+        recipe_ingredients = set(ing["name"] for ing in recipe["_canon_ings"])
+        overlap = current_canon.intersection(recipe_ingredients)
+        if overlap:
+            missing = recipe_ingredients - current_canon
+            relevant_recipes.append({
+                "recipe": recipe,
+                "overlap_count": len(overlap),
+                "missing": missing,
+                "missing_count": len(missing)
+            })
+    
+    # Sort by overlap count (recipes using more of your ingredients first)
+    relevant_recipes.sort(key=lambda x: (-x["overlap_count"], x["missing_count"]))
+    
+    # Collect suggested ingredients from top recipes
+    suggested_ingredients = {}
+    for recipe_info in relevant_recipes[:10]:  # Top 10 relevant recipes
+        for missing_ing in recipe_info["missing"]:
+            if missing_ing not in suggested_ingredients:
+                suggested_ingredients[missing_ing] = {
+                    "ingredient": missing_ing,
+                    "recipe_count": 0,
+                    "recipes": []
+                }
+            suggested_ingredients[missing_ing]["recipe_count"] += 1
+            if len(suggested_ingredients[missing_ing]["recipes"]) < 3:
+                suggested_ingredients[missing_ing]["recipes"].append(recipe_info["recipe"]["title"])
+    
+    # Sort suggestions by how many recipes they appear in
+    suggestions = list(suggested_ingredients.values())
+    suggestions.sort(key=lambda x: -x["recipe_count"])
+    
+    return jsonify({"suggestions": suggestions[:15]})
 
 # --- Frontend route ---
 @app.route("/")

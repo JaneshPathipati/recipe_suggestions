@@ -1,6 +1,7 @@
-// Global variables for autocomplete
+// Global variables for autocomplete and tags
 let allIngredients = [];
 let currentHighlight = -1;
+let selectedIngredients = [];
 
 // Load ingredients when page loads
 async function loadIngredients() {
@@ -13,37 +14,86 @@ async function loadIngredients() {
   }
 }
 
+// Tag management functions
+function addIngredientTag(ingredient) {
+  const cleanIngredient = ingredient.trim().toLowerCase();
+  if (!cleanIngredient || selectedIngredients.includes(cleanIngredient)) {
+    return;
+  }
+  
+  selectedIngredients.push(cleanIngredient);
+  renderTags();
+}
+
+function removeIngredientTag(ingredient) {
+  selectedIngredients = selectedIngredients.filter(ing => ing !== ingredient);
+  renderTags();
+}
+
+function renderTags() {
+  const container = document.getElementById("tags-container");
+  if (!container) return;
+  
+  container.innerHTML = "";
+  
+  selectedIngredients.forEach(ingredient => {
+    const tag = document.createElement("div");
+    tag.className = "ingredient-tag";
+    tag.innerHTML = `
+      <span>${ingredient}</span>
+      <button class="remove-btn" onclick="removeIngredientTag('${ingredient}')" type="button">×</button>
+    `;
+    container.appendChild(tag);
+  });
+  
+  // Update smart suggestions when tags change
+  updateSmartSuggestions();
+}
+
 // Autocomplete functionality
 function setupAutocomplete() {
-  const ingredientsTextarea = document.getElementById("ingredients");
+  const ingredientInput = document.getElementById("ingredient-input");
   const dropdown = document.getElementById("autocomplete-dropdown");
 
-  ingredientsTextarea.addEventListener("input", handleInput);
-  ingredientsTextarea.addEventListener("keydown", handleKeydown);
+  if (!ingredientInput || !dropdown) {
+    console.error("Required elements not found");
+    return;
+  }
+
+  ingredientInput.addEventListener("input", handleInput);
+  ingredientInput.addEventListener("keydown", handleKeydown);
   document.addEventListener("click", handleDocumentClick);
 
   function handleInput(e) {
-    const value = e.target.value;
-    const cursorPos = e.target.selectionStart;
+    const value = e.target.value.trim();
     
-    // Find the current word being typed
-    const beforeCursor = value.substring(0, cursorPos);
-    const afterCursor = value.substring(cursorPos);
-    
-    // Find the start of the current ingredient (after last comma or start)
-    const lastCommaIndex = beforeCursor.lastIndexOf(",");
-    const currentIngredient = beforeCursor.substring(lastCommaIndex + 1).trim();
-    
-    if (currentIngredient.length < 2) {
+    if (value.length < 2) {
       hideDropdown();
       return;
     }
 
-    // Filter ingredients that match the current input
-    const matches = allIngredients.filter(ingredient => 
-      ingredient.toLowerCase().includes(currentIngredient.toLowerCase()) &&
-      ingredient.toLowerCase() !== currentIngredient.toLowerCase()
-    ).slice(0, 8); // Limit to 8 suggestions
+    // Filter and prioritize ingredients
+    const exactMatches = [];
+    const startsWith = [];
+    const contains = [];
+    
+    allIngredients.forEach(ingredient => {
+      const lowerIng = ingredient.toLowerCase();
+      const lowerValue = value.toLowerCase();
+      
+      if (lowerIng === lowerValue || selectedIngredients.includes(lowerIng)) {
+        return; // Skip exact matches and already selected
+      }
+      
+      if (lowerIng.startsWith(lowerValue)) {
+        startsWith.push(ingredient);
+      } else if (lowerIng.includes(lowerValue)) {
+        contains.push(ingredient);
+      }
+    });
+    
+    // Combine and prioritize: exact prefix matches first, then contains
+    const matches = [...startsWith.slice(0, 5), ...contains.slice(0, 3)].slice(0, 8);
 
     if (matches.length > 0) {
       showSuggestions(matches);
@@ -56,7 +106,20 @@ function setupAutocomplete() {
     const dropdown = document.getElementById("autocomplete-dropdown");
     const items = dropdown.querySelectorAll(".autocomplete-item");
 
-    if (dropdown.style.display === "none" || items.length === 0) return;
+    if (dropdown.style.display === "none" || items.length === 0) {
+      // Handle Enter key even when dropdown is not visible
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const input = document.getElementById("ingredient-input");
+        const value = input.value.trim();
+        if (value) {
+          addIngredientTag(value);
+          input.value = "";
+          hideDropdown();
+        }
+      }
+      return;
+    }
 
     switch (e.key) {
       case "ArrowDown":
@@ -70,9 +133,18 @@ function setupAutocomplete() {
         updateHighlight(items);
         break;
       case "Enter":
+        e.preventDefault();
         if (currentHighlight >= 0 && currentHighlight < items.length) {
-          e.preventDefault();
           selectIngredient(items[currentHighlight].textContent);
+        } else {
+          // Add the typed ingredient directly
+          const input = document.getElementById("ingredient-input");
+          const value = input.value.trim();
+          if (value) {
+            addIngredientTag(value);
+            input.value = "";
+            hideDropdown();
+          }
         }
         break;
       case "Escape":
@@ -116,31 +188,66 @@ function setupAutocomplete() {
   }
 
   function selectIngredient(ingredient) {
-    const textarea = document.getElementById("ingredients");
-    const value = textarea.value;
-    const cursorPos = textarea.selectionStart;
-    
-    // Find the current word being typed
-    const beforeCursor = value.substring(0, cursorPos);
-    const afterCursor = value.substring(cursorPos);
-    
-    // Find the start of the current ingredient
-    const lastCommaIndex = beforeCursor.lastIndexOf(",");
-    const beforeCurrentWord = beforeCursor.substring(0, lastCommaIndex + 1);
-    const padding = lastCommaIndex >= 0 ? " " : "";
-    
-    // Replace current word with selected ingredient
-    const newValue = beforeCurrentWord + padding + ingredient + ", " + afterCursor.trim();
-    textarea.value = newValue;
-    
-    // Position cursor after the inserted ingredient
-    const newCursorPos = (beforeCurrentWord + padding + ingredient + ", ").length;
-    textarea.setSelectionRange(newCursorPos, newCursorPos);
-    
+    const input = document.getElementById("ingredient-input");
+    addIngredientTag(ingredient);
+    input.value = "";
     hideDropdown();
-    textarea.focus();
+    input.focus();
   }
 }
+
+// Smart suggestions functionality
+async function updateSmartSuggestions() {
+  const suggestionsPanel = document.getElementById("smart-suggestions");
+  const suggestionsContainer = document.getElementById("suggestions-container");
+  
+  if (selectedIngredients.length === 0) {
+    suggestionsPanel.style.display = "none";
+    return;
+  }
+  
+  try {
+    const response = await fetch("/api/smart-suggestions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ingredients: selectedIngredients })
+    });
+    
+    const data = await response.json();
+    const suggestions = data.suggestions || [];
+    
+    if (suggestions.length === 0) {
+      suggestionsPanel.style.display = "none";
+      return;
+    }
+    
+    suggestionsContainer.innerHTML = "";
+    suggestions.slice(0, 10).forEach(suggestion => {
+      const item = document.createElement("div");
+      item.className = "suggestion-item";
+      item.innerHTML = `
+        <span>${suggestion.ingredient}</span>
+        <span class="suggestion-meta">(${suggestion.recipe_count} recipes)</span>
+        <button class="add-btn" onclick="addSuggestedIngredient('${suggestion.ingredient}')" type="button">+</button>
+      `;
+      item.title = `Used in: ${suggestion.recipes.join(", ")}`;
+      suggestionsContainer.appendChild(item);
+    });
+    
+    suggestionsPanel.style.display = "block";
+  } catch (error) {
+    console.error("Error fetching smart suggestions:", error);
+    suggestionsPanel.style.display = "none";
+  }
+}
+
+function addSuggestedIngredient(ingredient) {
+  addIngredientTag(ingredient);
+}
+
+// Make functions globally accessible for onclick handlers
+window.removeIngredientTag = removeIngredientTag;
+window.addSuggestedIngredient = addSuggestedIngredient;
 
 // Initialize when page loads
 document.addEventListener("DOMContentLoaded", () => {
@@ -149,14 +256,13 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 document.getElementById("findBtn").addEventListener("click", async () => {
-    const ing = document.getElementById("ingredients").value;
     const allow_subs = document.getElementById("allow_subs").checked;
     const max_subs = parseInt(document.getElementById("max_subs").value || "1");
   
     const resp = await fetch("/api/suggest", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ingredients: ing, allow_subs: allow_subs, max_subs: max_subs, top_k: 8 })
+      body: JSON.stringify({ ingredients: selectedIngredients, allow_subs: allow_subs, max_subs: max_subs, top_k: 8 })
     });
     const data = await resp.json();
     renderResults(data);
@@ -168,14 +274,14 @@ document.getElementById("findBtn").addEventListener("click", async () => {
     const pantry = data.pantry || [];
     const header = document.createElement("div");
     header.className = "panel";
-    header.innerHTML = `<strong>Pantry (canonicalized):</strong> ${pantry.join(", ")}`;
+    header.innerHTML = `<strong>🥘 Pantry (canonicalized):</strong> ${pantry.join(", ")}`;
     root.appendChild(header);
   
     (data.results || []).forEach(res => {
       const card = document.createElement("div");
       card.className = "card";
       const title = document.createElement("h3");
-      title.textContent = `${res.title} — Match Quality ${res.match_quality}% — Ingredient Match ${res.ingredient_match_percentage}%`;
+      title.textContent = `📝 ${res.title} — Match Quality ${res.match_quality}% — Ingredient Match ${res.ingredient_match_percentage}%`;
       card.appendChild(title);
   
       const info = document.createElement("div");
@@ -184,7 +290,7 @@ document.getElementById("findBtn").addEventListener("click", async () => {
   
       if (res.missing && res.missing.length > 0) {
         const missList = document.createElement("div");
-        missList.innerHTML = "<strong>You're missing:</strong>";
+        missList.innerHTML = "<strong>❌ You're missing:</strong>";
         const ul = document.createElement("ul");
         res.missing.forEach(m => {
           const li = document.createElement("li");
@@ -196,7 +302,7 @@ document.getElementById("findBtn").addEventListener("click", async () => {
         card.appendChild(missList);
       } else {
         const ok = document.createElement("div");
-        ok.innerHTML = `<strong>Ready to make!</strong>`;
+        ok.innerHTML = `<strong>✅ Ready to make!</strong>`;
         card.appendChild(ok);
       }
   
@@ -214,4 +320,3 @@ document.getElementById("findBtn").addEventListener("click", async () => {
       root.innerHTML += "<div class='panel'>No suggestions found.</div>";
     }
   }
-  
