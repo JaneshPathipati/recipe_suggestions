@@ -1,0 +1,69 @@
+[
+    {
+      "id": 1,
+      "title": "Classic Omelette",
+      "ingredients": [
+        {"name": "egg", "importance": 1.0},
+        {"name": "milk", "importance": 0.3},
+        {"name": "butter", "importance": 0.5},
+        {"name": "salt", "importance": 0.2},
+        {"name": "black pepper", "importance": 0.2},
+        {"name": "cheddar cheese", "importance": 0.5}
+      ],
+      "time_minutes": 10,
+      "popularity": 0.8
+    },
+    {
+      "id": 2,
+      "title": "Tomato Onion Scrambled Eggs",
+      "ingredients": [
+        {"name": "egg", "importance": 1.0},
+        {"name": "tomato", "importance": 0.6},
+        {"name": "onion", "importance": 0.5},
+        {"name": "salt", "importance": 0.2},
+        {"name": "oil", "importance": 0.4}
+      ],
+      "time_minutes": 12,
+      "popularity": 0.6
+    },
+    {
+      "id": 3,
+      "title": "Pasta with Tomato Sauce",
+      "ingredients": [
+        {"name": "pasta", "importance": 1.0},
+        {"name": "tomato", "importance": 0.8},
+        {"name": "garlic", "importance": 0.3},
+        {"name": "olive oil", "importance": 0.4},
+        {"name": "salt", "importance": 0.2},
+        {"name": "basil", "importance": 0.2}
+      ],
+      "time_minutes": 25,
+      "popularity": 0.7
+    },
+    {
+      "id": 4,
+      "title": "Grilled Cheese Sandwich",
+      "ingredients": [
+        {"name": "bread", "importance": 1.0},
+        {"name": "butter", "importance": 0.5},
+        {"name": "cheddar cheese", "importance": 1.0}
+      ],
+      "time_minutes": 8,
+      "popularity": 0.65
+    },
+    {
+      "id": 5,
+      "title": "Veggie Salad",
+      "ingredients": [
+        {"name": "lettuce", "importance": 1.0},
+        {"name": "tomato", "importance": 0.6},
+        {"name": "cucumber", "importance": 0.6},
+        {"name": "olive oil", "importance": 0.2},
+        {"name": "lemon", "importance": 0.2},
+        {"name": "salt", "importance": 0.1}
+      ],
+      "time_minutes": 10,
+      "popularity": 0.5
+    }
+  ]
+  

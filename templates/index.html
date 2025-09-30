@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>FlavorGraph — Recipe Navigator</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>FlavorGraph — Recipe Navigator</h1>
+    <p>Enter ingredients you have (comma-separated). Example: <em>egg, tomato, onion, cheese</em></p>
+
+    <div class="autocomplete-container">
+      <textarea id="ingredients" placeholder="eggs, tomato, onion, cheese" rows="3"></textarea>
+      <div id="autocomplete-dropdown" class="autocomplete-dropdown"></div>
+    </div>
+    <div class="row">
+      <label><input id="allow_subs" type="checkbox" checked> Allow substitutions</label>
+      &nbsp;&nbsp;
+      <label>Max substitutions: <input id="max_subs" type="number" value="1" min="0" max="3"></label>
+    </div>
+    <button id="findBtn">Find Recipes</button>
+
+    <div id="results"></div>
+  </div>
+
+  <script src="/static/main.js"></script>
+</body>
+</html>
